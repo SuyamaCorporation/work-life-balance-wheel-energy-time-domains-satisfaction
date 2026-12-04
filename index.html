@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ワーク・ライフバランスホイール</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-3xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold text-gray-800 mb-1">ワーク・ライフバランスホイール</h1>
+    <p class="text-sm text-gray-500 mb-6">8ドメインの現状と理想を評価してバランスを可視化しましょう。</p>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- 入力スライダー -->
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="text-sm font-semibold text-gray-600 mb-4">各ドメインを評価（1〜10）</h2>
+        <div id="slider-area" class="space-y-4"></div>
+        <div class="flex gap-2 mt-5">
+          <button id="save-btn" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition">週次記録を保存</button>
+          <button id="clear-hist-btn" class="border-2 border-red-300 text-red-400 hover:bg-red-50 font-semibold py-2 px-3 rounded-xl transition text-sm">履歴削除</button>
+        </div>
+      </div>
+
+      <!-- レーダーチャート -->
+      <div class="bg-white rounded-2xl shadow p-5 flex flex-col items-center">
+        <h2 class="text-sm font-semibold text-gray-600 mb-3 self-start">バランスホイール</h2>
+        <svg id="radar-svg" viewBox="-130 -130 260 260" width="260" height="260" aria-label="バランスホイールレーダーチャート" role="img"></svg>
+        <div class="flex gap-4 mt-3 text-xs text-gray-500">
+          <span class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-sm bg-blue-400 opacity-60"></span>現状</span>
+          <span class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-sm bg-orange-400 opacity-60"></span>理想</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 改善提案 -->
+    <div id="action-panel" class="bg-white rounded-2xl shadow p-5 mt-4">
+      <h2 class="text-sm font-semibold text-gray-600 mb-3">改善アクション提案</h2>
+      <div id="action-content" class="space-y-3"></div>
+    </div>
+
+    <!-- 週次履歴 -->
+    <div class="bg-white rounded-2xl shadow p-5 mt-4">
+      <h2 class="text-sm font-semibold text-gray-600 mb-3">週次スコア変化トレンド</h2>
+      <div id="hist-empty" class="text-sm text-gray-400 text-center py-4">「週次記録を保存」するとトレンドが表示されます</div>
+      <svg id="hist-svg" class="hidden w-full" viewBox="0 0 500 160" aria-label="週次スコアトレンド" role="img"></svg>
+    </div>
+  </div>
+
+<script>
+(function() {
+  const STORAGE_KEY = 'wlb_history';
+  const DOMAINS = [
+    { key: 'work',   label: '仕事',           icon: '💼' },
+    { key: 'health', label: '健康',           icon: '🏃' },
+    { key: 'family', label: '家族・パートナー', icon: '🏠' },
+    { key: 'hobby',  label: '趣味',           icon: '🎨' },
+    { key: 'learn',  label: '学習・成長',      icon: '📚' },
+    { key: 'social', label: '社交',           icon: '🤝' },
+    { key: 'rest',   label: '休息・睡眠',      icon: '😴' },
+    { key: 'money',  label: '経済',           icon: '💰' }
+  ];
+
+  const ACTIONS = {
+    work:   ['作業時間を記録して時間の使い方を見直す', '週1回ノーミーティングデーを設ける', 'タスクを3つに絞る朝の優先度設定を行う'],
+    health: ['1日8000歩のウォーキングを習慣化する', '週2回の軽い筋トレを始める', '食事の写真を撮って栄養バランスを振り返る'],
+    family: ['週1回のファミリーディナーを予定に入れる', 'スマホを置いて30分の対話タイムを設ける', '家族の誕生日・記念日をカレンダーに登録する'],
+    hobby:  ['1週間に2時間の「趣味専用ブロック」を設ける', '新しい趣味の入門書を1冊読む', '趣味仲間のコミュニティに参加する'],
+    learn:  ['1日15分の読書習慣を始める', 'オンライン講座を1本受講する', '学んだことを週1でノートにまとめる'],
+    social: ['月1回の旧友との連絡を予定に入れる', '近所のコミュニティイベントに参加する', '感謝の気持ちを週1人に伝える'],
+    rest:   ['就寝1時間前のスクリーンタイムを減らす', '毎日同じ時間に起床・就寝するルーティンを作る', '週1の「何もしない時間」をスケジュールに入れる'],
+    money:  ['月次の収支を記録するスプレッドシートを作る', '固定費を見直して1つ削減する', '3ヶ月の生活費相当の緊急資金を目標に設ける']
+  };
+
+  const scores = {};
+  const ideals = {};
+  DOMAINS.forEach(function(d) { scores[d.key] = 5; ideals[d.key] = 8; });
+
+  // Build sliders
+  const sliderArea = document.getElementById('slider-area');
+  DOMAINS.forEach(function(d) {
+    const wrap = document.createElement('div');
+    wrap.className = 'flex flex-col gap-1';
+
+    const header = document.createElement('div');
+    header.className = 'flex items-center justify-between';
+
+    const lbl = document.createElement('span');
+    lbl.className = 'text-sm text-gray-700';
+    lbl.textContent = d.icon + ' ' + d.label;
+
+    const vals = document.createElement('div');
+    vals.className = 'flex gap-2 text-xs';
+
+    const curLbl = document.createElement('span');
+    curLbl.className = 'text-blue-500';
+    curLbl.id = 'cur-lbl-' + d.key;
+    curLbl.textContent = '現状:5';
+
+    const idlLbl = document.createElement('span');
+    idlLbl.className = 'text-orange-400';
+    idlLbl.id = 'idl-lbl-' + d.key;
+    idlLbl.textContent = '理想:8';
+
+    vals.appendChild(curLbl);
+    vals.appendChild(idlLbl);
+    header.appendChild(lbl);
+    header.appendChild(vals);
+
+    const curSlider = document.createElement('input');
+    curSlider.type = 'range';
+    curSlider.min = '1'; curSlider.max = '10'; curSlider.value = '5';
+    curSlider.className = 'w-full accent-blue-500';
+    curSlider.setAttribute('aria-label', d.label + ' 現状スコア');
+    curSlider.id = 'cur-' + d.key;
+
+    const idlSlider = document.createElement('input');
+    idlSlider.type = 'range';
+    idlSlider.min = '1'; idlSlider.max = '10'; idlSlider.value = '8';
+    idlSlider.className = 'w-full accent-orange-400';
+    idlSlider.setAttribute('aria-label', d.label + ' 理想スコア');
+    idlSlider.id = 'idl-' + d.key;
+
+    curSlider.addEventListener('input', function() {
+      scores[d.key] = parseInt(this.value);
+      document.getElementById('cur-lbl-' + d.key).textContent = '現状:' + this.value;
+      renderAll();
+    });
+    idlSlider.addEventListener('input', function() {
+      ideals[d.key] = parseInt(this.value);
+      document.getElementById('idl-lbl-' + d.key).textContent = '理想:' + this.value;
+      renderAll();
+    });
+
+    wrap.appendChild(header);
+    wrap.appendChild(curSlider);
+    wrap.appendChild(idlSlider);
+    sliderArea.appendChild(wrap);
+  });
+
+  function renderRadar() {
+    const svg = document.getElementById('radar-svg');
+    const N = DOMAINS.length;
+    const R = 100;
+    const cx = 0, cy = 0;
+
+    function angle(i) { return (i / N) * 2 * Math.PI - Math.PI / 2; }
+    function pt(i, r) {
+      return [(cx + r * Math.cos(angle(i))).toFixed(2),
+              (cy + r * Math.sin(angle(i))).toFixed(2)];
+    }
+
+    let content = '';
+
+    // Grid circles
+    for (let g = 2; g <= 10; g += 2) {
+      const r = R * (g / 10);
+      let d = '';
+      DOMAINS.forEach(function(_, i) {
+        const [x, y] = pt(i, r);
+        d += (i===0 ? 'M' : 'L') + x + ' ' + y + ' ';
+      });
+      d += 'Z';
+      content += '<path d="' + d + '" fill="none" stroke="#e5e7eb" stroke-width="' + (g===10?'1.5':'0.8') + '"/>';
+    }
+
+    // Spokes & labels
+    DOMAINS.forEach(function(d, i) {
+      const [ox, oy] = pt(i, R);
+      content += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ox + '" y2="' + oy + '" stroke="#e5e7eb" stroke-width="0.8"/>';
+      const [lx, ly] = pt(i, R + 20);
+      content += '<text x="' + lx + '" y="' + (parseFloat(ly)+4) + '" text-anchor="middle" font-size="9" fill="#6b7280">' + d.label + '</text>';
+    });
+
+    // Ideal polygon
+    let ip = '';
+    DOMAINS.forEach(function(d, i) {
+      const r = R * (ideals[d.key] / 10);
+      const [x, y] = pt(i, r);
+      ip += (i===0 ? 'M' : 'L') + x + ' ' + y + ' ';
+    });
+    ip += 'Z';
+    content += '<path d="' + ip + '" fill="rgba(251,146,60,0.2)" stroke="#fb923c" stroke-width="1.5"/>';
+
+    // Current polygon
+    let cp = '';
+    DOMAINS.forEach(function(d, i) {
+      const r = R * (scores[d.key] / 10);
+      const [x, y] = pt(i, r);
+      cp += (i===0 ? 'M' : 'L') + x + ' ' + y + ' ';
+    });
+    cp += 'Z';
+    content += '<path d="' + cp + '" fill="rgba(96,165,250,0.3)" stroke="#60a5fa" stroke-width="2"/>';
+
+    // Dots
+    DOMAINS.forEach(function(d, i) {
+      const r = R * (scores[d.key] / 10);
+      const [x, y] = pt(i, r);
+      content += '<circle cx="' + x + '" cy="' + y + '" r="3.5" fill="#3b82f6"/>';
+    });
+
+    svg.innerHTML = content;
+  }
+
+  function renderActions() {
+    const gaps = DOMAINS.map(function(d) {
+      return { key: d.key, label: d.label, gap: ideals[d.key] - scores[d.key] };
+    }).sort(function(a, b) { return b.gap - a.gap; });
+
+    const top3 = gaps.slice(0, 3).filter(function(g) { return g.gap > 0; });
+    const container = document.getElementById('action-content');
+    container.textContent = '';
+
+    if (top3.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'text-sm text-gray-400';
+      p.textContent = 'すべてのドメインが理想スコアに達しています。';
+      container.appendChild(p);
+      return;
+    }
+
+    top3.forEach(function(g) {
+      const card = document.createElement('div');
+      card.className = 'rounded-xl bg-blue-50 p-4';
+
+      const header = document.createElement('div');
+      header.className = 'flex items-center justify-between mb-2';
+
+      const title = document.createElement('span');
+      title.className = 'text-sm font-semibold text-blue-700';
+      title.textContent = g.label;
+
+      const badge = document.createElement('span');
+      badge.className = 'text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full';
+      badge.textContent = 'GAP +' + g.gap;
+
+      header.appendChild(title);
+      header.appendChild(badge);
+
+      const list = document.createElement('ul');
+      list.className = 'list-disc list-inside text-xs text-gray-700 space-y-0.5';
+
+      ACTIONS[g.key].forEach(function(act) {
+        const li = document.createElement('li');
+        li.textContent = act;
+        list.appendChild(li);
+      });
+
+      card.appendChild(header);
+      card.appendChild(list);
+      container.appendChild(card);
+    });
+  }
+
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+    catch(e) { return []; }
+  }
+  function saveHistory(h) { localStorage.setItem(STORAGE_KEY, JSON.stringify(h)); }
+
+  function renderHistory() {
+    const hist = loadHistory();
+    const svg = document.getElementById('hist-svg');
+    const empty = document.getElementById('hist-empty');
+    if (hist.length === 0) {
+      svg.classList.add('hidden');
+      empty.classList.remove('hidden');
+      return;
+    }
+    svg.classList.remove('hidden');
+    empty.classList.add('hidden');
+
+    const W=500, H=160, padL=35, padR=10, padT=10, padB=30;
+    const n = hist.length;
+    const avgScores = hist.map(function(h) {
+      return { week: h.week, avg: parseFloat((DOMAINS.reduce(function(s, d) { return s + (h.scores[d.key]||0); }, 0) / DOMAINS.length).toFixed(1)) };
+    });
+    const maxV = 10, minV = 0;
+
+    function xPos(i) { return padL + (i / Math.max(n-1,1)) * (W - padL - padR); }
+    function yPos(v) { return padT + (1 - (v - minV)/(maxV-minV)) * (H-padT-padB); }
+
+    let content = '';
+    for (let g=0; g<=5; g++) {
+      const v = g*2;
+      const y = yPos(v);
+      content += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W-padR) + '" y2="' + y.toFixed(1) + '" stroke="#e5e7eb" stroke-width="1"/>';
+      content += '<text x="' + (padL-3) + '" y="' + (y+4).toFixed(1) + '" text-anchor="end" font-size="9" fill="#9ca3af">' + v + '</text>';
+    }
+
+    let d = '';
+    avgScores.forEach(function(a, i) {
+      d += (i===0?'M':'L') + xPos(i).toFixed(1) + ' ' + yPos(a.avg).toFixed(1) + ' ';
+    });
+    content += '<path d="' + d + '" fill="none" stroke="#3b82f6" stroke-width="2.5"/>';
+    avgScores.forEach(function(a, i) {
+      const x = xPos(i), y = yPos(a.avg);
+      content += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="#3b82f6"/>';
+      const lbl = a.week.slice(5);
+      content += '<text x="' + x.toFixed(1) + '" y="' + (H-padB+14) + '" text-anchor="middle" font-size="10" fill="#6b7280">' + lbl + '</text>';
+    });
+    svg.innerHTML = content;
+  }
+
+  function renderAll() {
+    renderRadar();
+    renderActions();
+    renderHistory();
+  }
+
+  document.getElementById('save-btn').addEventListener('click', function() {
+    const hist = loadHistory();
+    const week = new Date().toISOString().slice(0, 10);
+    const snap = {};
+    DOMAINS.forEach(function(d) { snap[d.key] = scores[d.key]; });
+    const idx = hist.findIndex(function(h) { return h.week === week; });
+    if (idx >= 0) hist[idx] = { week: week, scores: snap };
+    else hist.push({ week: week, scores: snap });
+    hist.sort(function(a, b) { return a.week.localeCompare(b.week); });
+    if (hist.length > 52) hist.splice(0, hist.length - 52);
+    saveHistory(hist);
+    renderHistory();
+
+    const btn = document.getElementById('save-btn');
+    btn.textContent = '保存しました ✓';
+    setTimeout(function() { btn.textContent = '週次記録を保存'; }, 2000);
+  });
+
+  document.getElementById('clear-hist-btn').addEventListener('click', function() {
+    if (!confirm('すべての週次履歴を削除しますか？')) return;
+    localStorage.removeItem(STORAGE_KEY);
+    renderHistory();
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
